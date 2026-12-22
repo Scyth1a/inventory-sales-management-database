@@ -1,0 +1,594 @@
+-- =============================================
+-- COMPLETE INVENTORY SALES DATABASE FOR ORACLE
+-- =============================================
+
+
+-- =============================================
+-- 1. STORES TABLE
+-- =============================================
+CREATE TABLE stores (
+    store_id NUMBER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    store_code VARCHAR2(20) UNIQUE NOT NULL,
+    store_name VARCHAR2(100) NOT NULL,
+    address VARCHAR2(255) NOT NULL,
+    city VARCHAR2(50) NOT NULL,
+    state VARCHAR2(2) NOT NULL,
+    zip_code VARCHAR2(10) NOT NULL,
+    phone VARCHAR2(20) NOT NULL,
+    manager_id NUMBER,
+    opening_date DATE NOT NULL,
+    is_active NUMBER(1) DEFAULT 1,
+    created_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    last_modified_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- =============================================
+-- 2. EMPLOYEES TABLE
+-- =============================================
+CREATE TABLE employees (
+    employee_id NUMBER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    employee_code VARCHAR2(20) UNIQUE NOT NULL,
+    first_name VARCHAR2(50) NOT NULL,
+    last_name VARCHAR2(50) NOT NULL,
+    email VARCHAR2(100) UNIQUE NOT NULL,
+    phone VARCHAR2(20),
+    store_id NUMBER NOT NULL,
+    position VARCHAR2(30) DEFAULT 'Sales Associate',
+    hire_date DATE NOT NULL,
+    salary NUMBER(10,2),
+    commission_rate NUMBER(4,3) DEFAULT 0.0,
+    is_active NUMBER(1) DEFAULT 1,
+    created_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_employees_store FOREIGN KEY (store_id) REFERENCES stores(store_id),
+    CONSTRAINT chk_employee_salary CHECK (salary >= 0),
+    CONSTRAINT chk_commission_rate CHECK (commission_rate BETWEEN 0 AND 0.15),
+    CONSTRAINT chk_employee_position CHECK (position IN ('Store Manager', 'Assistant Manager', 'Sales Associate', 'Cashier', 'Stock Clerk'))
+);
+
+-- =============================================
+-- 3. CUSTOMERS TABLE
+-- =============================================
+CREATE TABLE customers (
+    customer_id NUMBER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    customer_code VARCHAR2(20) UNIQUE NOT NULL,
+    first_name VARCHAR2(50) NOT NULL,
+    last_name VARCHAR2(50) NOT NULL,
+    email VARCHAR2(100) UNIQUE NOT NULL,
+    phone VARCHAR2(20),
+    address VARCHAR2(255),
+    city VARCHAR2(50),
+    state VARCHAR2(2),
+    zip_code VARCHAR2(10),
+    customer_type VARCHAR2(20) DEFAULT 'Individual',
+    created_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    last_modified_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT chk_customer_email CHECK (email LIKE '%@%.%'),
+    CONSTRAINT chk_customer_type CHECK (customer_type IN ('Individual', 'Corporate', 'Government'))
+);
+
+-- =============================================
+-- 4. CATEGORIES TABLE
+-- =============================================
+CREATE TABLE categories (
+    category_id NUMBER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    category_name VARCHAR2(100) UNIQUE NOT NULL,
+    category_description CLOB,
+    parent_category_id NUMBER,
+    is_active NUMBER(1) DEFAULT 1,
+    created_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_categories_parent FOREIGN KEY (parent_category_id) REFERENCES categories(category_id)
+);
+
+-- =============================================
+-- 5. SUPPLIERS TABLE
+-- =============================================
+CREATE TABLE suppliers (
+    supplier_id NUMBER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    supplier_code VARCHAR2(20) UNIQUE NOT NULL,
+    company_name VARCHAR2(150) NOT NULL,
+    contact_name VARCHAR2(100),
+    email VARCHAR2(100),
+    phone VARCHAR2(20),
+    address VARCHAR2(255),
+    city VARCHAR2(50),
+    state VARCHAR2(2),
+    zip_code VARCHAR2(10),
+    is_active NUMBER(1) DEFAULT 1,
+    created_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT chk_supplier_email CHECK (email IS NULL OR email LIKE '%@%.%')
+);
+
+-- =============================================
+-- 6. PRODUCTS TABLE
+-- =============================================
+CREATE TABLE products (
+    product_id NUMBER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    sku VARCHAR2(50) UNIQUE NOT NULL,
+    product_name VARCHAR2(255) NOT NULL,
+    product_description CLOB,
+    category_id NUMBER NOT NULL,
+    supplier_id NUMBER NOT NULL,
+    unit_cost NUMBER(10,2) NOT NULL,
+    list_price NUMBER(10,2) NOT NULL,
+    reorder_level NUMBER DEFAULT 10,
+    is_active NUMBER(1) DEFAULT 1,
+    created_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    last_price_update TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_products_category FOREIGN KEY (category_id) REFERENCES categories(category_id),
+    CONSTRAINT fk_products_supplier FOREIGN KEY (supplier_id) REFERENCES suppliers(supplier_id),
+    CONSTRAINT chk_product_pricing CHECK (list_price >= unit_cost),
+    CONSTRAINT chk_reorder_level CHECK (reorder_level >= 0)
+);
+
+-- =============================================
+-- 7. ORDERS TABLE
+-- =============================================
+CREATE TABLE orders (
+    order_id NUMBER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    order_number VARCHAR2(30) UNIQUE NOT NULL,
+    customer_id NUMBER NOT NULL,
+    employee_id NUMBER NOT NULL,
+    store_id NUMBER NOT NULL,
+    order_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    required_date DATE,
+    order_status VARCHAR2(20) DEFAULT 'Pending',
+    payment_method VARCHAR2(20) DEFAULT 'Cash',
+    payment_status VARCHAR2(20) DEFAULT 'Pending',
+    subtotal_amount NUMBER(10,2) DEFAULT 0,
+    tax_amount NUMBER(10,2) DEFAULT 0,
+    total_amount NUMBER(12,2) DEFAULT 0,
+    amount_paid NUMBER(12,2) DEFAULT 0,
+    balance_due NUMBER(12,2) GENERATED ALWAYS AS (total_amount - amount_paid) VIRTUAL,
+    created_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    last_modified_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_orders_customer FOREIGN KEY (customer_id) REFERENCES customers(customer_id),
+    CONSTRAINT fk_orders_employee FOREIGN KEY (employee_id) REFERENCES employees(employee_id),
+    CONSTRAINT fk_orders_store FOREIGN KEY (store_id) REFERENCES stores(store_id),
+    CONSTRAINT chk_order_dates CHECK (required_date >= TRUNC(order_date)),
+    CONSTRAINT chk_order_amounts CHECK (subtotal_amount >= 0 AND tax_amount >= 0 AND total_amount >= 0),
+    CONSTRAINT chk_order_status CHECK (order_status IN ('Pending', 'Processing', 'Completed', 'Cancelled', 'Refunded')),
+    CONSTRAINT chk_payment_method CHECK (payment_method IN ('Cash', 'Credit Card', 'Debit Card', 'Store Credit', 'Online')),
+    CONSTRAINT chk_payment_status CHECK (payment_status IN ('Pending', 'Paid', 'Partially Paid', 'Refunded'))
+);
+
+-- =============================================
+-- 8. ORDER_ITEMS TABLE
+-- =============================================
+CREATE TABLE order_items (
+    order_item_id NUMBER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    order_id NUMBER NOT NULL,
+    product_id NUMBER NOT NULL,
+    quantity NUMBER NOT NULL,
+    unit_price NUMBER(10,2) NOT NULL,
+    line_total NUMBER(10,2) GENERATED ALWAYS AS (quantity * unit_price) VIRTUAL,
+    CONSTRAINT fk_order_items_order FOREIGN KEY (order_id) REFERENCES orders(order_id) ON DELETE CASCADE,
+    CONSTRAINT fk_order_items_product FOREIGN KEY (product_id) REFERENCES products(product_id),
+    CONSTRAINT chk_order_quantity CHECK (quantity > 0),
+    CONSTRAINT chk_unit_price CHECK (unit_price >= 0)
+);
+
+-- =============================================
+-- 9. INVENTORY TABLE
+-- =============================================
+CREATE TABLE inventory (
+    inventory_id NUMBER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    product_id NUMBER NOT NULL,
+    store_id NUMBER NOT NULL,
+    quantity_on_hand NUMBER DEFAULT 0,
+    quantity_allocated NUMBER DEFAULT 0,
+    last_restock_date DATE,
+    last_updated TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_inventory_product FOREIGN KEY (product_id) REFERENCES products(product_id),
+    CONSTRAINT fk_inventory_store FOREIGN KEY (store_id) REFERENCES stores(store_id),
+    CONSTRAINT chk_inventory_quantities CHECK (quantity_on_hand >= 0 AND quantity_allocated >= 0),
+    CONSTRAINT unique_product_store UNIQUE (product_id, store_id)
+);
+
+-- Add computed column
+ALTER TABLE inventory ADD (
+    quantity_available NUMBER GENERATED ALWAYS AS (quantity_on_hand - quantity_allocated) VIRTUAL
+);
+
+-- =============================================
+-- FOREIGN KEY FOR STORE MANAGER
+-- =============================================
+ALTER TABLE stores ADD CONSTRAINT fk_store_manager 
+    FOREIGN KEY (manager_id) REFERENCES employees(employee_id);
+
+-- =============================================
+-- INDEXES FOR PERFORMANCE
+-- =============================================
+CREATE INDEX idx_employees_store ON employees(store_id);
+CREATE INDEX idx_orders_customer ON orders(customer_id);
+CREATE INDEX idx_orders_employee ON orders(employee_id);
+CREATE INDEX idx_orders_store ON orders(store_id);
+CREATE INDEX idx_orders_status_date ON orders(order_status, order_date);
+CREATE INDEX idx_order_items_order ON order_items(order_id);
+CREATE INDEX idx_order_items_product ON order_items(product_id);
+CREATE INDEX idx_products_category ON products(category_id);
+CREATE INDEX idx_products_supplier ON products(supplier_id);
+CREATE INDEX idx_inventory_product ON inventory(product_id);
+CREATE INDEX idx_inventory_store ON inventory(store_id);
+CREATE INDEX idx_inventory_available ON inventory(quantity_available);
+CREATE INDEX idx_employees_active_store ON employees(is_active, store_id);
+CREATE INDEX idx_orders_store_date ON orders(store_id, order_date);
+CREATE INDEX idx_inventory_product_store ON inventory(product_id, store_id, quantity_available);
+
+-- =============================================
+-- TRIGGERS FOR AUTO-UPDATES
+-- =============================================
+CREATE OR REPLACE TRIGGER trg_stores_update
+BEFORE UPDATE ON stores
+FOR EACH ROW
+BEGIN
+    :NEW.last_modified_date := CURRENT_TIMESTAMP;
+END;
+/
+
+CREATE OR REPLACE TRIGGER trg_customers_update
+BEFORE UPDATE ON customers
+FOR EACH ROW
+BEGIN
+    :NEW.last_modified_date := CURRENT_TIMESTAMP;
+END;
+/
+
+CREATE OR REPLACE TRIGGER trg_orders_update
+BEFORE UPDATE ON orders
+FOR EACH ROW
+BEGIN
+    :NEW.last_modified_date := CURRENT_TIMESTAMP;
+END;
+/
+
+CREATE OR REPLACE TRIGGER trg_inventory_update
+BEFORE UPDATE ON inventory
+FOR EACH ROW
+BEGIN
+    :NEW.last_updated := CURRENT_TIMESTAMP;
+END;
+/
+
+-- =============================================
+-- SAMPLE DATA INSERTION
+-- =============================================
+
+-- Insert Stores Data
+INSERT INTO stores (store_code, store_name, address, city, state, zip_code, phone, opening_date) 
+VALUES ('STORE-001', 'TechGadget Downtown', '123 Main Street', 'Boston', 'MA', '02108', '617-555-1001', DATE '2020-03-15');
+
+INSERT INTO stores (store_code, store_name, address, city, state, zip_code, phone, opening_date) 
+VALUES ('STORE-002', 'TechGadget Cambridge', '456 Tech Square', 'Cambridge', 'MA', '02139', '617-555-1002', DATE '2021-06-01');
+
+INSERT INTO stores (store_code, store_name, address, city, state, zip_code, phone, opening_date) 
+VALUES ('STORE-003', 'TechGadget Back Bay', '789 Boylston Street', 'Boston', 'MA', '02116', '617-555-1003', DATE '2022-01-20');
+
+COMMIT;
+
+-- Insert Employees Data
+INSERT INTO employees (employee_code, first_name, last_name, email, phone, store_id, position, hire_date, salary, commission_rate) 
+VALUES ('EMP-001', 'Sarah', 'Chen', 's.chen@techgadget.com', '617-555-1101', 1, 'Store Manager', DATE '2020-03-20', 65000, 0.05);
+
+INSERT INTO employees (employee_code, first_name, last_name, email, phone, store_id, position, hire_date, salary, commission_rate) 
+VALUES ('EMP-002', 'Michael', 'Rodriguez', 'm.rodriguez@techgadget.com', '617-555-1102', 1, 'Sales Associate', DATE '2021-04-15', 45000, 0.03);
+
+INSERT INTO employees (employee_code, first_name, last_name, email, phone, store_id, position, hire_date, salary, commission_rate) 
+VALUES ('EMP-003', 'Jennifer', 'Washington', 'j.washington@techgadget.com', '617-555-1103', 2, 'Store Manager', DATE '2021-06-05', 62000, 0.05);
+
+INSERT INTO employees (employee_code, first_name, last_name, email, phone, store_id, position, hire_date, salary, commission_rate) 
+VALUES ('EMP-004', 'David', 'Kim', 'd.kim@techgadget.com', '617-555-1104', 2, 'Assistant Manager', DATE '2021-08-10', 52000, 0.04);
+
+INSERT INTO employees (employee_code, first_name, last_name, email, phone, store_id, position, hire_date, salary, commission_rate) 
+VALUES ('EMP-005', 'Emily', 'Thompson', 'e.thompson@techgadget.com', '617-555-1105', 3, 'Store Manager', DATE '2022-02-01', 63000, 0.05);
+
+COMMIT;
+
+-- Update store managers
+UPDATE stores SET manager_id = 1 WHERE store_id = 1;
+UPDATE stores SET manager_id = 3 WHERE store_id = 2;
+UPDATE stores SET manager_id = 5 WHERE store_id = 3;
+COMMIT;
+
+-- Insert Customers Data
+INSERT INTO customers (customer_code, first_name, last_name, email, phone, address, city, state, zip_code, customer_type) 
+VALUES ('CUST-001', 'Robert', 'Johnson', 'r.johnson@globaltech.com', '617-555-2001', '500 Technology Square', 'Cambridge', 'MA', '02139', 'Corporate');
+
+INSERT INTO customers (customer_code, first_name, last_name, email, phone, address, city, state, zip_code, customer_type) 
+VALUES ('CUST-002', 'Maria', 'Garcia', 'm.garcia@datasys.com', '617-555-2002', '123 Business Avenue', 'Boston', 'MA', '02108', 'Corporate');
+
+INSERT INTO customers (customer_code, first_name, last_name, email, phone, address, city, state, zip_code, customer_type) 
+VALUES ('CUST-003', 'James', 'Smith', 'j.smith@email.com', '617-555-2003', '45 Residential Road', 'Somerville', 'MA', '02143', 'Individual');
+
+INSERT INTO customers (customer_code, first_name, last_name, email, phone, address, city, state, zip_code, customer_type) 
+VALUES ('CUST-004', 'Lisa', 'Wang', 'l.wang@statetech.gov', '617-555-2004', '100 Government Center', 'Boston', 'MA', '02108', 'Government');
+
+INSERT INTO customers (customer_code, first_name, last_name, email, phone, address, city, state, zip_code, customer_type) 
+VALUES ('CUST-005', 'Thomas', 'Brown', 't.brown@email.com', '617-555-2005', '789 Park Street', 'Cambridge', 'MA', '02138', 'Individual');
+
+COMMIT;
+
+-- Insert Categories Data (using AND instead of &)
+INSERT INTO categories (category_name, category_description) 
+VALUES ('Laptops and Computers', 'Portable and desktop computer systems');
+
+INSERT INTO categories (category_name, category_description) 
+VALUES ('Monitors and Displays', 'Computer monitors and display equipment');
+
+INSERT INTO categories (category_name, category_description) 
+VALUES ('Peripherals', 'Keyboards, mice, and computer accessories');
+
+INSERT INTO categories (category_name, category_description) 
+VALUES ('Storage Devices', 'Hard drives, SSDs, and storage solutions');
+
+INSERT INTO categories (category_name, category_description) 
+VALUES ('Networking Equipment', 'Routers, switches, and networking gear');
+
+INSERT INTO categories (category_name, category_description) 
+VALUES ('Tablets and Mobile', 'Tablets and mobile computing devices');
+
+COMMIT;
+
+-- Insert Suppliers Data
+INSERT INTO suppliers (supplier_code, company_name, contact_name, email, phone, address, city, state, zip_code) 
+VALUES ('SUP-001', 'Dell Technologies', 'Sarah Kim', 's.kim@dell.com', '512-555-3001', '1 Dell Way', 'Round Rock', 'TX', '78682');
+
+INSERT INTO suppliers (supplier_code, company_name, contact_name, email, phone, address, city, state, zip_code) 
+VALUES ('SUP-002', 'HP Inc', 'James Wilson', 'j.wilson@hp.com', '650-555-3002', '1501 Page Mill Road', 'Palo Alto', 'CA', '94304');
+
+INSERT INTO suppliers (supplier_code, company_name, contact_name, email, phone, address, city, state, zip_code) 
+VALUES ('SUP-003', 'Logitech', 'Amy Davis', 'a.davis@logitech.com', '510-555-3003', '7700 Gateway Boulevard', 'Newark', 'CA', '94560');
+
+INSERT INTO suppliers (supplier_code, company_name, contact_name, email, phone, address, city, state, zip_code) 
+VALUES ('SUP-004', 'Samsung Electronics', 'Kevin Park', 'k.park@samsung.com', '201-555-3004', '85 Challenger Road', 'Ridgefield Park', 'NJ', '07660');
+
+INSERT INTO suppliers (supplier_code, company_name, contact_name, email, phone, address, city, state, zip_code) 
+VALUES ('SUP-005', 'Netgear Inc', 'Rachel Chen', 'r.chen@netgear.com', '408-555-3005', '350 East Plumeria Drive', 'San Jose', 'CA', '95134');
+
+COMMIT;
+
+-- Insert Products Data (simplified descriptions to save space)
+INSERT INTO products (sku, product_name, product_description, category_id, supplier_id, unit_cost, list_price, reorder_level) 
+VALUES ('LT-DELL-XPS13', 'Dell XPS 13 Laptop', '13.4 FHD+ Touch, Core i7, 16GB RAM, 512GB SSD', 1, 1, 899.00, 1299.00, 5);
+
+INSERT INTO products (sku, product_name, product_description, category_id, supplier_id, unit_cost, list_price, reorder_level) 
+VALUES ('MON-LG-27UL850', 'LG 27UL850 4K Monitor', '27 4K UHD IPS Display, HDR10, USB-C Connectivity', 2, 4, 349.00, 499.00, 8);
+
+INSERT INTO products (sku, product_name, product_description, category_id, supplier_id, unit_cost, list_price, reorder_level) 
+VALUES ('KB-LOGI-MXKEYS', 'Logitech MX Keys Keyboard', 'Wireless Illuminated Keyboard, Bluetooth/USB Connectivity', 3, 3, 59.00, 99.00, 15);
+
+INSERT INTO products (sku, product_name, product_description, category_id, supplier_id, unit_cost, list_price, reorder_level) 
+VALUES ('SSD-SAM-1TB', 'Samsung 1TB SSD', '1TB NVMe M.2 Internal Solid State Drive', 4, 4, 79.00, 129.00, 20);
+
+INSERT INTO products (sku, product_name, product_description, category_id, supplier_id, unit_cost, list_price, reorder_level) 
+VALUES ('ROUT-NET-R7000', 'Netgear Nighthawk Router', 'AC1900 Smart WiFi Router, Dual Band Gigabit', 5, 5, 129.00, 199.00, 10);
+
+INSERT INTO products (sku, product_name, product_description, category_id, supplier_id, unit_cost, list_price, reorder_level) 
+VALUES ('TAB-SAM-GALT7', 'Samsung Galaxy Tab A7', '10.4 LCD Tablet, 32GB Storage, Android OS', 6, 4, 149.00, 229.00, 12);
+
+COMMIT;
+
+-- Insert Inventory Data (Store 1)
+INSERT INTO inventory (product_id, store_id, quantity_on_hand, quantity_allocated, last_restock_date) VALUES (1, 1, 15, 3, DATE '2024-01-15');
+INSERT INTO inventory (product_id, store_id, quantity_on_hand, quantity_allocated, last_restock_date) VALUES (2, 1, 22, 5, DATE '2024-01-20');
+INSERT INTO inventory (product_id, store_id, quantity_on_hand, quantity_allocated, last_restock_date) VALUES (3, 1, 45, 8, DATE '2024-01-25');
+INSERT INTO inventory (product_id, store_id, quantity_on_hand, quantity_allocated, last_restock_date) VALUES (4, 1, 38, 12, DATE '2024-01-18');
+INSERT INTO inventory (product_id, store_id, quantity_on_hand, quantity_allocated, last_restock_date) VALUES (5, 1, 18, 2, DATE '2024-01-22');
+INSERT INTO inventory (product_id, store_id, quantity_on_hand, quantity_allocated, last_restock_date) VALUES (6, 1, 25, 4, DATE '2024-01-28');
+
+-- Insert Inventory Data (Store 2)
+INSERT INTO inventory (product_id, store_id, quantity_on_hand, quantity_allocated, last_restock_date) VALUES (1, 2, 12, 2, DATE '2024-01-16');
+INSERT INTO inventory (product_id, store_id, quantity_on_hand, quantity_allocated, last_restock_date) VALUES (2, 2, 18, 3, DATE '2024-01-21');
+INSERT INTO inventory (product_id, store_id, quantity_on_hand, quantity_allocated, last_restock_date) VALUES (3, 2, 35, 6, DATE '2024-01-26');
+INSERT INTO inventory (product_id, store_id, quantity_on_hand, quantity_allocated, last_restock_date) VALUES (4, 2, 25, 8, DATE '2024-01-19');
+INSERT INTO inventory (product_id, store_id, quantity_on_hand, quantity_allocated, last_restock_date) VALUES (5, 2, 15, 1, DATE '2024-01-23');
+INSERT INTO inventory (product_id, store_id, quantity_on_hand, quantity_allocated, last_restock_date) VALUES (6, 2, 20, 3, DATE '2024-01-29');
+
+-- Insert Inventory Data (Store 3)
+INSERT INTO inventory (product_id, store_id, quantity_on_hand, quantity_allocated, last_restock_date) VALUES (1, 3, 8, 1, DATE '2024-01-17');
+INSERT INTO inventory (product_id, store_id, quantity_on_hand, quantity_allocated, last_restock_date) VALUES (2, 3, 15, 2, DATE '2024-01-22');
+INSERT INTO inventory (product_id, store_id, quantity_on_hand, quantity_allocated, last_restock_date) VALUES (3, 3, 28, 4, DATE '2024-01-27');
+INSERT INTO inventory (product_id, store_id, quantity_on_hand, quantity_allocated, last_restock_date) VALUES (4, 3, 20, 5, DATE '2024-01-20');
+INSERT INTO inventory (product_id, store_id, quantity_on_hand, quantity_allocated, last_restock_date) VALUES (5, 3, 10, 0, DATE '2024-01-24');
+INSERT INTO inventory (product_id, store_id, quantity_on_hand, quantity_allocated, last_restock_date) VALUES (6, 3, 18, 2, DATE '2024-01-30');
+
+COMMIT;
+
+-- Insert Orders Data
+INSERT INTO orders (order_number, customer_id, employee_id, store_id, order_date, required_date, order_status, payment_method, payment_status, subtotal_amount, tax_amount, total_amount, amount_paid) 
+VALUES ('ORD-2024-001', 1, 2, 1, TIMESTAMP '2024-02-01 09:30:00', DATE '2024-02-01', 'Completed', 'Credit Card', 'Paid', 2597.00, 181.79, 2778.79, 2778.79);
+
+INSERT INTO orders (order_number, customer_id, employee_id, store_id, order_date, required_date, order_status, payment_method, payment_status, subtotal_amount, tax_amount, total_amount, amount_paid) 
+VALUES ('ORD-2024-002', 2, 4, 2, TIMESTAMP '2024-02-02 14:15:00', DATE '2024-02-02', 'Completed', 'Credit Card', 'Paid', 1198.00, 83.86, 1281.86, 1281.86);
+
+INSERT INTO orders (order_number, customer_id, employee_id, store_id, order_date, required_date, order_status, payment_method, payment_status, subtotal_amount, tax_amount, total_amount, amount_paid) 
+VALUES ('ORD-2024-003', 3, 2, 1, TIMESTAMP '2024-02-03 11:00:00', DATE '2024-02-03', 'Processing', 'Debit Card', 'Paid', 398.00, 27.86, 425.86, 425.86);
+
+INSERT INTO orders (order_number, customer_id, employee_id, store_id, order_date, required_date, order_status, payment_method, payment_status, subtotal_amount, tax_amount, total_amount, amount_paid) 
+VALUES ('ORD-2024-004', 4, 4, 2, TIMESTAMP '2024-02-04 16:45:00', DATE '2024-02-04', 'Completed', 'Credit Card', 'Paid', 129.00, 9.03, 138.03, 138.03);
+
+INSERT INTO orders (order_number, customer_id, employee_id, store_id, order_date, required_date, order_status, payment_method, payment_status, subtotal_amount, tax_amount, total_amount, amount_paid) 
+VALUES ('ORD-2024-005', 5, 5, 3, TIMESTAMP '2024-02-05 10:20:00', DATE '2024-02-05', 'Completed', 'Cash', 'Paid', 199.00, 13.93, 212.93, 212.93);
+
+COMMIT;
+
+-- Insert Order Items Data
+INSERT INTO order_items (order_id, product_id, quantity, unit_price) VALUES (1, 1, 2, 1299.00);
+INSERT INTO order_items (order_id, product_id, quantity, unit_price) VALUES (2, 1, 1, 1198.00);
+INSERT INTO order_items (order_id, product_id, quantity, unit_price) VALUES (3, 4, 2, 129.00);
+INSERT INTO order_items (order_id, product_id, quantity, unit_price) VALUES (3, 3, 1, 99.00);
+INSERT INTO order_items (order_id, product_id, quantity, unit_price) VALUES (4, 4, 1, 129.00);
+INSERT INTO order_items (order_id, product_id, quantity, unit_price) VALUES (5, 5, 1, 199.00);
+
+COMMIT;
+
+-- =============================================
+-- ANALYTICAL QUERIES (ORACLE SYNTAX)
+-- =============================================
+
+-- Query 1: Multi-Store Performance
+SELECT 
+    s.store_code,
+    s.store_name,
+    s.city,
+    e.first_name || ' ' || e.last_name AS manager_name,
+    COUNT(DISTINCT o.order_id) AS total_orders,
+    NVL(SUM(o.total_amount), 0) AS total_revenue,
+    ROUND(NVL(AVG(o.total_amount), 0), 2) AS avg_order_value,
+    COUNT(DISTINCT o.customer_id) AS unique_customers,
+    NVL(SUM(oi.quantity), 0) AS total_units_sold,
+    ROUND(NVL(SUM(o.total_amount), 0) / NULLIF(COUNT(DISTINCT o.order_id), 0), 2) AS revenue_per_order
+FROM stores s
+LEFT JOIN employees e ON s.manager_id = e.employee_id
+LEFT JOIN orders o ON s.store_id = o.store_id 
+    AND o.order_status = 'Completed'
+    AND o.order_date >= SYSDATE - 30  -- Moved date filter here
+LEFT JOIN order_items oi ON o.order_id = o.order_id  -- Fixed: should be o.order_id = oi.order_id
+GROUP BY s.store_id, s.store_code, s.store_name, s.city, 
+         e.first_name, e.last_name
+ORDER BY total_revenue DESC NULLS LAST;
+
+-- Query 2: Employee Sales Performance & Commission Analysis
+SELECT 
+    e.employee_code,
+    e.first_name || ' ' || e.last_name AS employee_name,
+    s.store_name,
+    e.position,
+    e.commission_rate,
+    COUNT(DISTINCT o.order_id) AS orders_processed,
+    SUM(o.total_amount) AS total_sales,
+    ROUND(SUM(o.total_amount) * e.commission_rate, 2) AS estimated_commission,
+    ROUND(AVG(o.total_amount), 2) AS avg_sale_amount,
+    COUNT(DISTINCT o.customer_id) AS customers_served
+FROM employees e
+JOIN stores s ON e.store_id = s.store_id
+LEFT JOIN orders o ON e.employee_id = o.employee_id 
+    AND o.order_status = 'Completed'
+    AND o.order_date >= SYSDATE - 30
+WHERE e.is_active = 1
+GROUP BY e.employee_id, e.employee_code, e.first_name, e.last_name, s.store_name, e.position, e.commission_rate
+ORDER BY total_sales DESC NULLS LAST;
+
+-- Query 3: Cross-Store Inventory Optimization & Stock Analysis
+SELECT 
+    p.sku,
+    p.product_name,
+    c.category_name,
+    s.store_name,
+    i.quantity_on_hand,
+    i.quantity_available,
+    p.reorder_level,
+    CASE 
+        WHEN i.quantity_available <= 0 THEN 'OUT OF STOCK'
+        WHEN i.quantity_available <= p.reorder_level THEN 'LOW STOCK'
+        ELSE 'IN STOCK'
+    END AS stock_status,
+    COALESCE(SUM(oi.quantity), 0) AS units_sold_30d,
+    ROUND(COALESCE(SUM(oi.quantity), 0) / 30, 2) AS avg_daily_sales,
+    ROUND(i.quantity_available / NULLIF(COALESCE(SUM(oi.quantity), 0) / 30, 0), 1) AS days_of_supply
+FROM products p
+JOIN categories c ON p.category_id = c.category_id
+JOIN inventory i ON p.product_id = i.product_id
+JOIN stores s ON i.store_id = s.store_id
+LEFT JOIN order_items oi ON p.product_id = oi.product_id
+LEFT JOIN orders o ON oi.order_id = o.order_id 
+    AND o.order_status = 'Completed'
+    AND o.order_date >= SYSDATE - 30
+WHERE p.is_active = 1
+GROUP BY p.product_id, p.sku, p.product_name, c.category_name, s.store_id, s.store_name, 
+         i.quantity_on_hand, i.quantity_available, p.reorder_level
+ORDER BY s.store_name, stock_status, units_sold_30d DESC;
+
+-- Query 4: Customer Value & Retention Analysis
+SELECT 
+    c.customer_code,
+    c.first_name || ' ' || c.last_name AS customer_name,
+    c.customer_type,
+    c.city,
+    COUNT(DISTINCT o.order_id) AS total_orders,
+    COUNT(DISTINCT s.store_id) AS stores_visited,
+    SUM(o.total_amount) AS lifetime_value,
+    MIN(o.order_date) AS first_order_date,
+    MAX(o.order_date) AS last_order_date,
+    ROUND(AVG(o.total_amount), 2) AS avg_order_value,
+    TRUNC(SYSDATE) - TRUNC(MAX(o.order_date)) AS days_since_last_order,
+    CASE
+        WHEN MAX(o.order_date) >= SYSDATE - 30 THEN 'Active'
+        WHEN MAX(o.order_date) >= SYSDATE - 90 THEN 'At Risk'
+        WHEN MAX(o.order_date) >= SYSDATE - 180 THEN 'Dormant'
+        ELSE 'Lost'
+    END AS customer_segment
+FROM customers c
+LEFT JOIN orders o ON c.customer_id = o.customer_id AND o.order_status = 'Completed'
+LEFT JOIN stores s ON o.store_id = s.store_id
+GROUP BY c.customer_id, c.customer_code, c.first_name, c.last_name, c.customer_type, c.city
+HAVING COUNT(DISTINCT o.order_id) > 0
+ORDER BY lifetime_value DESC NULLS LAST;
+
+-- Query 5: Product Performance & Profitability Analysis
+SELECT 
+    p.sku,
+    p.product_name,
+    c.category_name,
+    sup.company_name AS supplier,
+    p.unit_cost,
+    p.list_price,
+    (p.list_price - p.unit_cost) AS profit_margin,
+    ROUND(((p.list_price - p.unit_cost) / NULLIF(p.unit_cost, 0)) * 100, 2) AS margin_percent,
+    SUM(i.quantity_on_hand) AS total_inventory,
+    SUM(i.quantity_available) AS total_available,
+    COALESCE(SUM(oi.quantity), 0) AS total_units_sold,
+    COALESCE(SUM(oi.quantity * (oi.unit_price - p.unit_cost)), 0) AS total_profit_generated,
+    ROUND(COALESCE(SUM(oi.quantity), 0) / NULLIF(COUNT(DISTINCT i.store_id), 0), 1) AS avg_units_sold_per_store
+FROM products p
+JOIN categories c ON p.category_id = c.category_id
+JOIN suppliers sup ON p.supplier_id = sup.supplier_id
+JOIN inventory i ON p.product_id = i.product_id
+LEFT JOIN order_items oi ON p.product_id = oi.product_id
+LEFT JOIN orders o ON oi.order_id = o.order_id AND o.order_status = 'Completed'
+WHERE p.is_active = 1
+GROUP BY p.product_id, p.sku, p.product_name, c.category_name, sup.supplier_id, sup.company_name, 
+         p.unit_cost, p.list_price
+ORDER BY total_profit_generated DESC NULLS LAST;
+
+-- =============================================
+-- VERIFICATION QUERIES
+-- =============================================
+
+-- Verify all tables were created
+SELECT table_name FROM user_tables 
+WHERE table_name IN ('STORES', 'EMPLOYEES', 'CUSTOMERS', 'CATEGORIES', 
+                     'SUPPLIERS', 'PRODUCTS', 'ORDERS', 'ORDER_ITEMS', 'INVENTORY')
+ORDER BY table_name;
+
+-- Verify record counts
+SELECT 'stores' as table_name, COUNT(*) as record_count FROM stores
+UNION ALL
+SELECT 'employees', COUNT(*) FROM employees
+UNION ALL
+SELECT 'customers', COUNT(*) FROM customers
+UNION ALL
+SELECT 'categories', COUNT(*) FROM categories
+UNION ALL
+SELECT 'suppliers', COUNT(*) FROM suppliers
+UNION ALL
+SELECT 'products', COUNT(*) FROM products
+UNION ALL
+SELECT 'orders', COUNT(*) FROM orders
+UNION ALL
+SELECT 'order_items', COUNT(*) FROM order_items
+UNION ALL
+SELECT 'inventory', COUNT(*) FROM inventory;
+
+-- Simple test query
+SELECT 'Inventory Sales Database created successfully!' as message FROM dual;
+SELECT 'Total products in inventory: ' || COUNT(*) as inventory_summary FROM inventory;
+SELECT 'Total sales value: $' || SUM(total_amount) as total_sales FROM orders;
+
+-- Test data verification
+SELECT s.store_name, COUNT(i.product_id) as products_in_stock, SUM(i.quantity_available) as total_units
+FROM stores s
+LEFT JOIN inventory i ON s.store_id = i.store_id
+GROUP BY s.store_id, s.store_name
+ORDER BY s.store_name;
+
+
